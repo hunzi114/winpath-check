@@ -10,6 +10,44 @@ import { checkPaths } from './check.mjs';
 const codes = (...paths) => checkPaths(paths).map(item => item.code);
 const cli = fileURLToPath(new URL('check.mjs', import.meta.url));
 
+function manifestRun(t, data, ...extra) {
+  const cwd = mkdtempSync(join(tmpdir(), 'winpath-manifest-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  if (data !== undefined) writeFileSync(join(cwd, 'paths.json'), data);
+  const result = spawnSync(process.execPath, [cli, '--json', '--paths', 'paths.json', ...extra],
+    { cwd, encoding: 'utf8', env: { ...process.env, PATH: '' } });
+  return { status: result.status, ...JSON.parse(result.stdout) };
+}
+
+test('documented example reports five distinct risks', () => {
+  const file = fileURLToPath(new URL('example.json', import.meta.url));
+  const res = spawnSync(process.execPath, [cli, '--paths', file, '--json'], { encoding: 'utf8' });
+  assert.equal(res.status, 1);
+  const report = JSON.parse(res.stdout);
+  assert.equal(report.checked, 9);
+  assert.deepEqual(report.issues.map(x => x.code),
+    ['case-collision', 'reserved-name', 'file-directory', 'trailing-dot-space', 'invalid-char']);
+});
+
+test('manifest mode handles UTF-8 BOM and works without Git', t => {
+  const paths = ['论文/摘要.tex', 'a/main.tex', 'b/Main.tex'];
+  assert.deepEqual(manifestRun(t, '\uFEFF' + JSON.stringify(paths)),
+    { status: 0, source: 'manifest', checked: 3, issues: [] });
+});
+
+test('manifest read errors and invalid paths return 2 without a partial report', t => {
+  for (const data of [undefined, '{', '{}', '[1]', '["a","../b"]', '["/x"]', '["a//b"]', Buffer.of(255)]) {
+    const result = manifestRun(t, data);
+    assert.equal(result.status, 2);
+    assert.ok(result.error);
+    assert.equal(result.issues, undefined);
+  }
+});
+
+test('manifest and HEAD cannot be selected together', t => {
+  assert.equal(manifestRun(t, '[]', '--head').status, 2);
+});
+
 test('finds case variants in nested folders and shows both names', () => {
   assert.deepEqual(checkPaths(['Src/Main.tex', 'src/main.tex']), [{
     code: 'case-collision', path: 'src/main.tex', component: 'main.tex', other: 'Src/Main.tex',

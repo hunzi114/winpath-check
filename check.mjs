@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { realpathSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 
 const device = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]|conin\$|conout\$)$/i;
 const messages = {
@@ -61,20 +61,34 @@ export function readPaths(head) {
   return data.split('\0').filter(Boolean);
 }
 
+function readManifest(file) {
+  const text = new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(file));
+  const paths = JSON.parse(text);
+  if (!Array.isArray(paths)) throw new Error('Expected a JSON array of paths.');
+  for (const [index, path] of paths.entries()) {
+    if (typeof path !== 'string' || path.includes('\0') ||
+        path.split('/').some(part => !part || part === '.' || part === '..')) {
+      throw new Error('Expected a relative file path at array index ' + index + '.');
+    }
+  }
+  return paths;
+}
+
 function main(args) {
   const json = args.includes('--json');
   try {
     if (args.includes('--help')) {
-      console.log('Usage: node check.mjs [--head] [--json]\nChecks all Git index paths by default. --head scans the latest commit.');
+      console.log('Usage: node check.mjs [--head | --paths FILE] [--json]\n' +
+        'Default: Git index. --head: latest commit. --paths: JSON array of relative file paths.');
       return 0;
     }
-    if (args.some(arg => !['--json', '--head'].includes(arg))) {
-      throw new Error('Unknown option. Try --help.');
-    }
-    const head = args.includes('--head');
-    const paths = readPaths(head);
+    const rest = args.filter(arg => arg !== '--json');
+    let source = 'index';
+    if (rest.length === 1 && rest[0] === '--head') source = 'HEAD';
+    else if (rest.length === 2 && rest[0] === '--paths' && !rest[1].startsWith('-')) source = 'manifest';
+    else if (rest.length) throw new Error('Invalid arguments. Try --help.');
+    const paths = source === 'manifest' ? readManifest(rest[1]) : readPaths(source === 'HEAD');
     const issues = checkPaths(paths);
-    const source = head ? 'HEAD' : 'index';
     if (json) {
       console.log(JSON.stringify({ source, checked: paths.length, issues }, null, 2));
     } else {

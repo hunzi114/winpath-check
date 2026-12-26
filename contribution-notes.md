@@ -1,6 +1,6 @@
 # 从 Windows 上的真实问题开始参与开源
 
-**第一项建议提交 [PaperForge #10](https://github.com/Mylavamsikrishna123/paperforge/issues/10)。** Windows 实测环境已经复现了问题，补丁只涉及两个文件，维护者可以用一条测试命令核对行为。查询时该议题仍开放，未指派，未见相关公开 PR。议题状态随时可能变化，提交前再看一次。
+已提交 [PaperForge PR #11](https://github.com/Mylavamsikrishna123/paperforge/pull/11)，对应 [议题 #10](https://github.com/Mylavamsikrishna123/paperforge/issues/10)。本次提交只改了 ZIP 解码器和服务端测试。合并状态以 GitHub 为准。
 
 ## 这次修了什么
 
@@ -10,30 +10,41 @@
 | --- | --- |
 | 原版加两项新测试 | 两项均失败，接口返回 200，解码器未抛出预期错误 |
 | 补丁后 | 两项均通过。替换和合并导入都保留原文件，也没有留下排在重名条目前的文件 |
-| 完整后端测试 | 65 项中 63 项通过，0 项失败。缺少可选论文样例和 Pandoc，跳过 2 项 |
+| 完整后端测试 | 提交前在 Node.js 和 Git 环境中运行 65 项，60 项通过，0 项失败，5 项因可选编译工具或样例缺失而跳过 |
 | 生产构建 | 前后端通过。Vite 提示部分压缩后的文件较大 |
-| 补丁复核 | 从上游提交初始化独立 Git 索引，应用补丁后与实测的两个源文件一致 |
-| 独立路径检查器 | 8 项测试通过。上游提交和暂存区各扫描 101 条路径，未发现命中项 |
+| 补丁复核 | 重新下载 Fork 提交 [b4eebd5](https://github.com/hunzi114/paperforge/commit/b4eebd5cbe5b9117ac21f48f872c8a92151b4614)，101 个文件与实测版本逐一比对一致 |
+| 独立路径检查器 | 12 项测试通过，包括无 Git 环境下的清单校验 |
 
 **需要维护者确认的取舍**　为使 ZIP 在各平台导入时结果一致，补丁在所有系统上拒绝大小写不同的同路径文件，也拒绝完全同名的重复条目。它用 JavaScript 的 `toLowerCase()` 比较，不覆盖所有文件系统别名。仓库里的 Git 路径检查和用户上传的 ZIP 检查是两条独立流程。
 
 ## 如何复核
 
-[上游提交](https://github.com/Mylavamsikrishna123/paperforge/tree/100a39275a21420284c0a21dfd3fe85433605ce8) · [贡献说明](https://github.com/Mylavamsikrishna123/paperforge/blob/100a39275a21420284c0a21dfd3fe85433605ce8/CONTRIBUTING.md) · [英文 PR 草稿](paperforge-PR.md)
+[上游提交](https://github.com/Mylavamsikrishna123/paperforge/tree/4cc23e45b5cec9ac0edf10cd5de77e408bdf05ee) · [贡献说明](https://github.com/Mylavamsikrishna123/paperforge/blob/4cc23e45b5cec9ac0edf10cd5de77e408bdf05ee/CONTRIBUTING.md) · [早期验证记录](paperforge-PR.md)
 
 在包含 `paperforge-10.patch` 的目录中运行下列命令，可创建独立的复核副本。只运行两项新测试需要 Git 和 Node.js 24。完整测试与构建另需 npm 和项目依赖。
 
 ```powershell
 git clone https://github.com/Mylavamsikrishna123/paperforge.git paperforge-review
 Set-Location paperforge-review
-git switch -c fix/zip-case-collisions 100a39275a21420284c0a21dfd3fe85433605ce8
+git switch -c fix/zip-case-collisions 4cc23e45b5cec9ac0edf10cd5de77e408bdf05ee
 git apply --check ../paperforge-10.patch
 git apply ../paperforge-10.patch
 git diff --check
 node --test --test-name-pattern="ZIP codec compares|ZIP import rejects" apps/server/test/server.test.ts
 ```
 
-完整验证用 `npm ci --ignore-scripts`、`npm run build` 和 `npm test`。本次在工作目录临时使用了 npm 11.6.2，没有全局安装。Tectonic 首次下载宏包时部分测试超过了 60 秒，缓存就绪后原样重跑通过。上游 CI 使用 Ubuntu 和 Node.js 22，本次实测为 Windows 和 Node.js 24.22.3。没有向上游发布内容。
+完整验证用 `npm ci --ignore-scripts`、`npm run build` 和 `npm test`。本次使用 Windows 和 Node.js 24.22.3，独立验证还使用了 .NET 创建的 ZIP。上游 CI 配置为 Ubuntu 和 Node.js 22。
+
+### 接口实测
+
+为避免编码器和解码器同时犯同一种错误，另外用 .NET 创建了两份 ZIP，向本地服务的 `POST /api/project/import-zip` 发出四次请求。每组开始时工作区都含有 `existing.tex`。
+
+| 压缩包内容 | 默认替换 | 追加 `?mode=merge` |
+| --- | --- | --- |
+| `notes.txt`、`Main.tex`、`main.tex` | 400，原文件内容不变，无新文件 | 400，原文件内容不变，无新文件 |
+| `one/Main.tex`、`two/main.tex` | 200，两个文件内容正确，原文件已替换 | 200，两个文件内容正确，原文件保留 |
+
+把无冲突的 `notes.txt` 放在第一项，可以发现“先写入一部分再报错”的实现。成功组保留了同名但目录不同的情况，防止只比较文件名导致误拒绝。
 
 ## 哪些方向值得继续做
 

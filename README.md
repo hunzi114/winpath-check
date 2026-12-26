@@ -8,15 +8,42 @@ node check.mjs --head --json
 node --test check.test.mjs
 ```
 
-Requires Node.js 22+ and Git. Exit codes are 0 for no findings, 1 for path issues and 2 for an execution error. For another repository, run the script by absolute path from inside that repository.
+Requires Node.js 22+. Git is needed only for index and HEAD checks. Exit codes are 0 for no findings, 1 for path issues and 2 for an execution error. For another repository, run the script by absolute path from inside that repository.
+
+## Try a portable example
+
+Run these commands in the directory containing `check.mjs` and [example.json](example.json). No Git checkout or installation of dependencies is needed.
+
+```sh
+node check.mjs --paths example.json
+node check.mjs --paths example.json --json
+```
+
+The example intentionally returns exit code 1 and prints `manifest | 9 paths | 5 issues`. Each row below shows one way to fix a finding. Apply all five to a copy of the JSON file and rerun the command. The result should be 9 paths, 0 issues and exit code 0.
+
+| Finding | Example | Suggested change |
+| --- | --- | --- |
+| Case collision | `paper/Main.tex` and `paper/main.tex` | Compare the contents first. Give the second file a distinct name such as `paper/appendix.tex`. |
+| Device name | `aux.txt` | Use `auxiliary.txt`. Adding an extension alone does not help. |
+| File and directory overlap | file `images` and file `Images/cover.png` | Rename the first file to `image-list.txt`. |
+| Trailing dot | `notes/draft.` | Use `notes/draft.txt`. |
+| Invalid character | `logs/09:30.txt` | Use `logs/09-30.txt`. |
+
+The two unaffected examples are `论文/摘要.tex` and `appendix/main.tex`. A matching basename in another folder is fine.
+
+For a custom manifest, use a UTF-8 JSON array of relative file names separated into components with `/`. Empty components, `.`, `..` and NUL are rejected as malformed input. The checker only reads the list. It never opens the listed files. Repeated identical records count toward the total but do not trigger a case collision. Use one input mode per run.
 
 ## PaperForge contribution
 
-[Issue #10](https://github.com/Mylavamsikrishna123/paperforge/issues/10) covers a related ZIP import case. The [standalone patch](paperforge-10.patch) adds validation and two regression tests. See the [proposed PR text](paperforge-PR.md), [Windows test report and contribution notes](contribution-notes.md) and [upstream MIT notice](PaperForge-LICENSE.txt). The checker runs independently of this patch.
+[PaperForge PR #11](https://github.com/Mylavamsikrishna123/paperforge/pull/11) addresses [issue #10](https://github.com/Mylavamsikrishna123/paperforge/issues/10) by rejecting colliding ZIP paths before modifying the workspace. The [standalone patch](paperforge-10.patch) adds validation and two regression tests. See the [Windows test report](contribution-notes.md) and [upstream MIT notice](PaperForge-LICENSE.txt). The checker runs independently of this patch.
 
 ## 中文使用说明
 
-提交前找出在 Windows 上可能互相覆盖或无法检出的 Git 路径。只需 Node.js 22+ 和 Git，无需 npm、网络或令牌。脚本只读取 Git 路径，不改名、不读文件正文、不安装钩子。
+提交前找出在 Windows 上可能互相覆盖或无法检出的 Git 路径。只需 Node.js 22+，检查仓库时另需 Git。脚本不改名、不读待检查文件的正文、不安装钩子。
+
+没有仓库也可以试用。在本项目根目录执行 `node check.mjs --paths example.json`，会看到 9 条路径、5 个问题。退出码 1 表示成功检测到示例中的问题。把示例复制一份，按上表修改文件名再检查，退出码应变为 0。
+
+也可以传入自己的 UTF-8 JSON 数组，例如 `["论文/摘要.tex", "one/main.tex", "two/Main.tex"]`。路径用正斜杠分隔。不需要在磁盘上创建这些文件。加上 `--json` 可取得结构化结果，`--paths` 和 `--head` 不能同时使用。
 
 ## 直接运行
 
